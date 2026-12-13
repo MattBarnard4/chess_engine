@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <windows.h>
 #include <gdiplus.h>
+#include "positions.h"
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -10,15 +11,29 @@
 
 namespace board_view {
 
-struct Position {
-    std::uint64_t white_knights;
-    std::uint64_t black_knights;
-    std::uint64_t targets;
-    Gdiplus::Image* black_knight_image;
-    Gdiplus::Image* white_knight_image;
+struct PieceImages {
+    Gdiplus::Image* black_pawn_image = nullptr;
+    Gdiplus::Image* black_knight_image = nullptr;
+    Gdiplus::Image* black_bishop_image = nullptr;
+    Gdiplus::Image* black_rook_image = nullptr;
+    Gdiplus::Image* black_queen_image = nullptr;
+    Gdiplus::Image* black_king_image = nullptr;
+
+    Gdiplus::Image* white_pawn_image = nullptr;
+    Gdiplus::Image* white_knight_image = nullptr;
+    Gdiplus::Image* white_bishop_image = nullptr;
+    Gdiplus::Image* white_rook_image = nullptr;
+    Gdiplus::Image* white_queen_image = nullptr;
+    Gdiplus::Image* white_king_image = nullptr;
 };
 
-inline void draw_board(HDC canvas, const RECT& window, const Position& position) {
+struct ViewState {
+    Position position;
+    PieceImages images;
+    std::uint64_t targets;
+};
+
+inline void draw_board(HDC canvas, const RECT& window, const ViewState& state) {
     constexpr int margin = 16;
     const int available = window.right < window.bottom ? window.right : window.bottom;
     const int tile = (available - 2 * margin) / 8;
@@ -47,16 +62,16 @@ inline void draw_board(HDC canvas, const RECT& window, const Position& position)
             FillRect(canvas, &square, (file + rank) % 2 == 0 ? dark : light);
 
             const auto mask = std::uint64_t{1} << (rank * 8 + file);
-            const bool white = (position.white_knights & mask) != 0;
-            const bool black = (position.black_knights & mask) != 0;
+            const bool white = (state.position.white & mask) != 0;
+            const bool black = (state.position.black & mask) != 0;
             if (black) {
                 Gdiplus::Graphics graphics(canvas);
-                graphics.DrawImage(position.black_knight_image, x, y, tile, tile);
+                graphics.DrawImage(state.images.black_knight_image, x, y, tile, tile);
             }
             else if (white) {
                 Gdiplus::Graphics graphics(canvas);
-                graphics.DrawImage(position.white_knight_image, x, y, tile, tile);
-            } else if ((position.targets & mask) != 0) {
+                graphics.DrawImage(state.images.white_knight_image, x, y, tile, tile);
+            } else if ((state.targets & mask) != 0) {
                 const int center_x = x + tile / 2;
                 const int center_y = y + tile / 2;
                 const int radius = tile / 9 + 1;
@@ -86,9 +101,9 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
         PAINTSTRUCT paint{};
         RECT bounds{};
         GetClientRect(window, &bounds);
-        const auto* position = reinterpret_cast<const Position*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        const auto* state = reinterpret_cast<const ViewState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         HDC canvas = BeginPaint(window, &paint);
-        draw_board(canvas, bounds, *position);
+        draw_board(canvas, bounds, *state);
         EndPaint(window, &paint);
         return 0;
     }
@@ -100,7 +115,7 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
     }
 }
 
-inline bool show(Position position) {
+inline bool show(ViewState state) {
     const HINSTANCE instance = GetModuleHandleW(nullptr);
     const wchar_t class_name[] = L"ChessEngineeringBoard";
     WNDCLASSW window_class{};
@@ -116,7 +131,7 @@ inline bool show(Position position) {
 
     const HWND window = CreateWindowExW(0, class_name, L"Chess Engineering",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 580, 600,
-        nullptr, nullptr, instance, &position);
+        nullptr, nullptr, instance, &state);
     if (!window) {
         return false;
     }
