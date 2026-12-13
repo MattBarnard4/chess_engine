@@ -1,0 +1,135 @@
+#pragma once
+
+#include <cstdint>
+#include <windows.h>
+#include <gdiplus.h>
+
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "gdiplus.lib")
+
+namespace board_view {
+
+struct Position {
+    std::uint64_t white_knights;
+    std::uint64_t black_knights;
+    std::uint64_t targets;
+    Gdiplus::Image* black_knight_image;
+    Gdiplus::Image* white_knight_image;
+};
+
+inline void draw_board(HDC canvas, const RECT& window, const Position& position) {
+    constexpr int margin = 16;
+    const int available = window.right < window.bottom ? window.right : window.bottom;
+    const int tile = (available - 2 * margin) / 8;
+    if (tile < 1) {
+        return;
+    }
+
+    const int left = (window.right - 8 * tile) / 2;
+    const int top = (window.bottom - 8 * tile) / 2;
+    HBRUSH light = CreateSolidBrush(RGB(240, 217, 181));
+    HBRUSH dark = CreateSolidBrush(RGB(149, 107, 78));
+    HBRUSH marker = CreateSolidBrush(RGB(51, 99, 78));
+    HFONT pieces = CreateFontW(-tile * 4 / 5, 0, 0, 0, FW_NORMAL, FALSE, FALSE,
+        FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI Symbol");
+    const auto previous_font = SelectObject(canvas, pieces);
+    const auto previous_brush = SelectObject(canvas, marker);
+    const auto previous_pen = SelectObject(canvas, GetStockObject(NULL_PEN));
+    SetBkMode(canvas, TRANSPARENT);
+
+    for (int rank = 7; rank >= 0; --rank) {
+        for (int file = 0; file < 8; ++file) {
+            const int x = left + file * tile;
+            const int y = top + (7 - rank) * tile;
+            RECT square{x, y, x + tile, y + tile};
+            FillRect(canvas, &square, (file + rank) % 2 == 0 ? dark : light);
+
+            const auto mask = std::uint64_t{1} << (rank * 8 + file);
+            const bool white = (position.white_knights & mask) != 0;
+            const bool black = (position.black_knights & mask) != 0;
+            if (black) {
+                Gdiplus::Graphics graphics(canvas);
+                graphics.DrawImage(position.black_knight_image, x, y, tile, tile);
+            }
+            else if (white) {
+                Gdiplus::Graphics graphics(canvas);
+                graphics.DrawImage(position.white_knight_image, x, y, tile, tile);
+            } else if ((position.targets & mask) != 0) {
+                const int center_x = x + tile / 2;
+                const int center_y = y + tile / 2;
+                const int radius = tile / 9 + 1;
+                Ellipse(canvas, center_x - radius, center_y - radius,
+                    center_x + radius, center_y + radius);
+            }
+        }
+    }
+
+    SelectObject(canvas, previous_pen);
+    SelectObject(canvas, previous_brush);
+    SelectObject(canvas, previous_font);
+    DeleteObject(pieces);
+    DeleteObject(marker);
+    DeleteObject(dark);
+    DeleteObject(light);
+}
+
+inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+    case WM_NCCREATE: {
+        const auto* creation = reinterpret_cast<const CREATESTRUCTW*>(lparam);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(creation->lpCreateParams));
+        return TRUE;
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT paint{};
+        RECT bounds{};
+        GetClientRect(window, &bounds);
+        const auto* position = reinterpret_cast<const Position*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        HDC canvas = BeginPaint(window, &paint);
+        draw_board(canvas, bounds, *position);
+        EndPaint(window, &paint);
+        return 0;
+    }
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    default:
+        return DefWindowProcW(window, message, wparam, lparam);
+    }
+}
+
+inline bool show(Position position) {
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    const wchar_t class_name[] = L"ChessEngineeringBoard";
+    WNDCLASSW window_class{};
+    window_class.style = CS_HREDRAW | CS_VREDRAW;
+    window_class.lpfnWndProc = window_proc;
+    window_class.hInstance = instance;
+    window_class.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+    window_class.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+    window_class.lpszClassName = class_name;
+    if (!RegisterClassW(&window_class)) {
+        return false;
+    }
+
+    const HWND window = CreateWindowExW(0, class_name, L"Chess Engineering",
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 580, 600,
+        nullptr, nullptr, instance, &position);
+    if (!window) {
+        return false;
+    }
+    ShowWindow(window, SW_SHOW);
+    UpdateWindow(window);
+
+    MSG message{};
+    int result;
+    while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return result == 0;
+}
+
+} // namespace board_view
