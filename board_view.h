@@ -64,19 +64,47 @@ inline void draw_board(HDC canvas, const RECT& window, const ViewState& state) {
             const auto mask = std::uint64_t{1} << (rank * 8 + file);
             const bool white = (state.position.white & mask) != 0;
             const bool black = (state.position.black & mask) != 0;
+            Gdiplus::Image* piece_image = nullptr;
+
             if (black) {
-                Gdiplus::Graphics graphics(canvas);
-                graphics.DrawImage(state.images.black_knight_image, x, y, tile, tile);
-            }
-            else if (white) {
-                Gdiplus::Graphics graphics(canvas);
-                graphics.DrawImage(state.images.white_knight_image, x, y, tile, tile);
+                if ((state.position.black_pawns & mask) != 0) {
+                    piece_image = state.images.black_pawn_image;
+                } else if ((state.position.black_knights & mask) != 0) {
+                    piece_image = state.images.black_knight_image;
+                } else if ((state.position.black_bishops & mask) != 0) {
+                    piece_image = state.images.black_bishop_image;
+                } else if ((state.position.black_rooks & mask) != 0) {
+                    piece_image = state.images.black_rook_image;
+                } else if ((state.position.black_queen & mask) != 0) {
+                    piece_image = state.images.black_queen_image;
+                } else if ((state.position.black_king & mask) != 0) {
+                    piece_image = state.images.black_king_image;
+                }
+            } else if (white) {
+                if ((state.position.white_pawns & mask) != 0) {
+                    piece_image = state.images.white_pawn_image;
+                } else if ((state.position.white_knights & mask) != 0) {
+                    piece_image = state.images.white_knight_image;
+                } else if ((state.position.white_bishops & mask) != 0) {
+                    piece_image = state.images.white_bishop_image;
+                } else if ((state.position.white_rooks & mask) != 0) {
+                    piece_image = state.images.white_rook_image;
+                } else if ((state.position.white_queen & mask) != 0) {
+                    piece_image = state.images.white_queen_image;
+                } else if ((state.position.white_king & mask) != 0) {
+                    piece_image = state.images.white_king_image;
+                }
             } else if ((state.targets & mask) != 0) {
                 const int center_x = x + tile / 2;
                 const int center_y = y + tile / 2;
                 const int radius = tile / 9 + 1;
                 Ellipse(canvas, center_x - radius, center_y - radius,
                     center_x + radius, center_y + radius);
+            }
+
+            if (piece_image != nullptr) {
+                Gdiplus::Graphics graphics(canvas);
+                graphics.DrawImage(piece_image, x, y, tile, tile);
             }
         }
     }
