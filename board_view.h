@@ -4,7 +4,8 @@
 #include <windows.h>
 #include <gdiplus.h>
 #include "positions.h"
-
+#include <windowsx.h>
+#include "moves.h"
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "gdiplus.lib")
@@ -30,7 +31,7 @@ struct PieceImages {
 struct ViewState {
     Position position;
     PieceImages images;
-    std::uint64_t targets;
+    std::uint64_t targets = 0;
 };
 
 inline void draw_board(HDC canvas, const RECT& window, const ViewState& state) {
@@ -45,13 +46,10 @@ inline void draw_board(HDC canvas, const RECT& window, const ViewState& state) {
     const int top = (window.bottom - 8 * tile) / 2;
     HBRUSH light = CreateSolidBrush(RGB(240, 217, 181));
     HBRUSH dark = CreateSolidBrush(RGB(149, 107, 78));
-    HBRUSH marker = CreateSolidBrush(RGB(51, 99, 78));
     HFONT pieces = CreateFontW(-tile * 4 / 5, 0, 0, 0, FW_NORMAL, FALSE, FALSE,
         FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI Symbol");
     const auto previous_font = SelectObject(canvas, pieces);
-    const auto previous_brush = SelectObject(canvas, marker);
-    const auto previous_pen = SelectObject(canvas, GetStockObject(NULL_PEN));
     SetBkMode(canvas, TRANSPARENT);
 
     for (int rank = 7; rank >= 0; --rank) {
@@ -94,26 +92,38 @@ inline void draw_board(HDC canvas, const RECT& window, const ViewState& state) {
                 } else if ((state.position.white_king & mask) != 0) {
                     piece_image = state.images.white_king_image;
                 }
-            } else if ((state.targets & mask) != 0) {
-                const int center_x = x + tile / 2;
-                const int center_y = y + tile / 2;
-                const int radius = tile / 9 + 1;
-                Ellipse(canvas, center_x - radius, center_y - radius,
-                    center_x + radius, center_y + radius);
             }
 
             if (piece_image != nullptr) {
                 Gdiplus::Graphics graphics(canvas);
                 graphics.DrawImage(piece_image, x, y, tile, tile);
             }
+
+            if ((state.targets & mask) != 0) {
+            Gdiplus::Graphics graphics(canvas);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+
+            if (white || black) {
+                const int inset = tile / 10;
+                const int diameter = tile - 2 * inset - 1;
+                if (diameter > 0) {
+                    Gdiplus::Pen ring(Gdiplus::Color(220, 40, 100, 65), 3.0f);
+                    graphics.DrawEllipse(&ring, x + inset, y + inset, diameter, diameter);
+                }
+            } else {
+                const int radius = tile / 9 + 1;
+                const int center_x = x + tile / 2;
+                const int center_y = y + tile / 2;
+                Gdiplus::SolidBrush dot(Gdiplus::Color(180, 40, 100, 65));
+                graphics.FillEllipse(&dot, center_x - radius, center_y - radius,
+                                    2 * radius, 2 * radius);
+            }
+        }
         }
     }
 
-    SelectObject(canvas, previous_pen);
-    SelectObject(canvas, previous_brush);
     SelectObject(canvas, previous_font);
     DeleteObject(pieces);
-    DeleteObject(marker);
     DeleteObject(dark);
     DeleteObject(light);
 }
@@ -133,6 +143,100 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
         HDC canvas = BeginPaint(window, &paint);
         draw_board(canvas, bounds, *state);
         EndPaint(window, &paint);
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        RECT bounds{};
+        GetClientRect(window, &bounds);
+
+        constexpr int margin = 16;
+        const int available = bounds.right < bounds.bottom
+            ? bounds.right
+            : bounds.bottom;
+        const int tile = (available - 2 * margin) / 8;
+        if (tile < 1){
+            return 0;
+        }
+        const int board_size = 8 * tile;
+        const int left = (bounds.right - board_size) / 2;
+        const int top = (bounds.bottom - board_size) / 2;
+        
+        const int board_x = GET_X_LPARAM(lparam) - left;
+        const int board_y = GET_Y_LPARAM(lparam) - top;
+        if (board_x < 0 || board_x >= board_size ||
+            board_y < 0 || board_y >= board_size) {
+                return 0;
+            }
+        
+        const int file = board_x / tile;
+        const int rank = 7 - (board_y / tile);
+
+        auto* state = reinterpret_cast<ViewState*>(
+            GetWindowLongPtrW(window, GWLP_USERDATA));
+        
+        if (state == nullptr){
+            return 0;
+        }
+        const auto mask = std::uint64_t{1} << (rank * 8 + file);
+        state->targets = 0;
+
+        if ((state->position.black_pawns & mask) != 0) {
+            const auto occupied = state->position.white | state->position.black;
+            state->targets = black_pawn_moves(file, rank, occupied, state->position.white);
+        }
+        if ((state->position.white_pawns & mask) != 0) {
+            const auto occupied = state->position.white | state->position.black;
+            state->targets = white_pawn_moves(file, rank, occupied, state->position.black);
+        }
+
+        if ((state->position.black_knights & mask) != 0){
+            state->targets = knight_moves(file, rank) & ~state->position.black;
+        }
+        if ((state->position.white_knights & mask) != 0){
+            state->targets = knight_moves(file, rank) & ~state->position.white;
+        }
+
+        if ((state->position.black_king & mask) != 0) {
+            state->targets = king_moves(file, rank) & ~state->position.black;
+        }
+
+        if ((state->position.white_king & mask) != 0) {
+            state->targets = king_moves(file, rank) & ~state->position.white;
+        }
+        const auto occupied = state->position.white | state->position.black;
+
+        if ((state->position.white_queen & mask) != 0) {
+            state->targets = queen_moves(file, rank, occupied) & ~state->position.white;
+        }
+
+        if ((state->position.black_queen & mask) != 0) {
+            state->targets = queen_moves(file, rank, occupied) & ~state->position.black;
+        }
+
+
+        if ((state->position.white_bishops & mask) != 0) {
+            state->targets = bishop_moves(file, rank, occupied) & ~state->position.white;
+        }
+
+        if ((state->position.black_bishops & mask) != 0) {
+            state->targets = bishop_moves(file, rank, occupied) & ~state->position.black;
+        }
+
+        if ((state->position.white_rooks & mask) != 0) {
+            state->targets = rook_moves(file, rank, occupied) & ~state->position.white;
+        }
+
+        if ((state->position.black_rooks & mask) != 0) {
+            state->targets = rook_moves(file, rank, occupied) & ~state->position.black;
+        }
+        InvalidateRect(window, nullptr, FALSE);
+        const wchar_t square_name[] = {
+            static_cast<wchar_t>(L'a' + file),
+            static_cast<wchar_t>(L'1' + rank),
+            L'\0'
+        };
+
+        SetWindowTextW(window, square_name);
         return 0;
     }
     case WM_DESTROY:
