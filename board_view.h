@@ -179,87 +179,91 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             return 0;
         }
         const auto mask = std::uint64_t{1} << (rank * 8 + file);
-        const auto source = state->source_square;
         auto& position = state->position;
         const auto occupied = position.white | position.black;
 
-        if ((state->targets & mask) != 0 &&
-            (position.white_knights & source) != 0 &&
-            ((position.white | position.black_king) & mask) == 0) {
-           
-            position.black_pawns   &= ~mask;
-            position.black_knights &= ~mask;
-            position.black_bishops &= ~mask;
-            position.black_rooks   &= ~mask;
-            position.black_queen   &= ~mask;
+        std::uint64_t* const white_pieces[] = {
+            &position.white_pawns, &position.white_knights, &position.white_bishops,
+            &position.white_rooks, &position.white_queen, &position.white_king
+        };
+        std::uint64_t* const black_pieces[] = {
+            &position.black_pawns, &position.black_knights, &position.black_bishops,
+            &position.black_rooks, &position.black_queen, &position.black_king
+        };
 
-          
-            position.white_knights = (position.white_knights & ~source) | mask;
+        const auto source = state->source_square;
+        if (source != 0 && (state->targets & mask) != 0) {
+            const bool moving_white = (position.white & source) != 0;
+            const auto friendly = moving_white ? position.white : position.black;
+            const auto enemy_king = moving_white ? position.black_king : position.white_king;
+            auto* const* friendly_pieces = moving_white ? white_pieces : black_pieces;
+            auto* const* enemy_pieces = moving_white ? black_pieces : white_pieces;
 
-            position.white = position.white_pawns | position.white_knights |
-                            position.white_bishops | position.white_rooks |
-                            position.white_queen | position.white_king;
+            if (((friendly | enemy_king) & mask) == 0) {
+                std::uint64_t* moving_piece = nullptr;
+                for (int i = 0; i < 6; ++i) {
+                    if ((*friendly_pieces[i] & source) != 0) {
+                        moving_piece = friendly_pieces[i];
+                        break;
+                    }
+                }
 
-            position.black = position.black_pawns | position.black_knights |
-                            position.black_bishops | position.black_rooks |
-                            position.black_queen | position.black_king;
+                if (moving_piece != nullptr) {
+                    for (int i = 0; i < 6; ++i) {
+                        if ((*enemy_pieces[i] & mask) != 0) {
+                            *enemy_pieces[i] &= ~mask;
+                            break;
+                        }
+                    }
 
-            state->source_square = 0;
-            state->targets = 0;
-            InvalidateRect(window, nullptr, FALSE);
-            return 0;
+                    *moving_piece = (*moving_piece & ~source) | mask;
+
+                    position.white = 0;
+                    for (const auto* pieces : white_pieces) {
+                        position.white |= *pieces;
+                    }
+
+                    position.black = 0;
+                    for (const auto* pieces : black_pieces) {
+                        position.black |= *pieces;
+                    }
+
+                    state->source_square = 0;
+                    state->targets = 0;
+                    InvalidateRect(window, nullptr, FALSE);
+                    return 0;
+                }
+            }
         }
-        state->targets = 0;
         state->source_square = 0;
-        
-        if ((state->position.black_pawns & mask) != 0) {
-            const auto occupied = state->position.white | state->position.black;
-            state->targets = black_pawn_moves(file, rank, occupied, state->position.white);
-        }
-        if ((state->position.white_pawns & mask) != 0) {
-            const auto occupied = state->position.white | state->position.black;
-            state->targets = white_pawn_moves(file, rank, occupied, state->position.black);
-        }
+        state->targets = 0;
 
-        if ((state->position.black_knights & mask) != 0){
-            state->targets = knight_moves(file, rank) & ~state->position.black;
-        }
-        if ((state->position.white_knights & mask) != 0){
+        if ((occupied & mask) != 0) {
+            const bool selected_white = (position.white & mask) != 0;
+            const auto friendly = selected_white ? position.white : position.black;
+            const auto enemy = selected_white ? position.black : position.white;
+            const auto enemy_king = selected_white ? position.black_king : position.white_king;
+
+            std::uint64_t targets = 0;
+
+            if (((position.white_pawns | position.black_pawns) & mask) != 0) {
+                targets = selected_white
+                    ? white_pawn_moves(file, rank, occupied, enemy)
+                    : black_pawn_moves(file, rank, occupied, enemy);
+            } else if (((position.white_knights | position.black_knights) & mask) != 0) {
+                targets = knight_moves(file, rank);
+            } else if (((position.white_bishops | position.black_bishops) & mask) != 0) {
+                targets = bishop_moves(file, rank, occupied);
+            } else if (((position.white_rooks | position.black_rooks) & mask) != 0) {
+                targets = rook_moves(file, rank, occupied);
+            } else if (((position.white_queen | position.black_queen) & mask) != 0) {
+                targets = queen_moves(file, rank, occupied);
+            } else if (((position.white_king | position.black_king) & mask) != 0) {
+                targets = king_moves(file, rank);
+            }
+
             state->source_square = mask;
-            state->targets = knight_moves(file, rank) & ~(position.white | position.black_king);
-        }
-
-        if ((state->position.black_king & mask) != 0) {
-            state->targets = king_moves(file, rank) & ~state->position.black;
-        }
-
-        if ((state->position.white_king & mask) != 0) {
-            state->targets = king_moves(file, rank) & ~state->position.white;
-        }
-
-        if ((state->position.white_queen & mask) != 0) {
-            state->targets = queen_moves(file, rank, occupied) & ~state->position.white;
-        }
-
-        if ((state->position.black_queen & mask) != 0) {
-            state->targets = queen_moves(file, rank, occupied) & ~state->position.black;
-        }
-
-
-        if ((state->position.white_bishops & mask) != 0) {
-            state->targets = bishop_moves(file, rank, occupied) & ~state->position.white;
-        }
-
-        if ((state->position.black_bishops & mask) != 0) {
-            state->targets = bishop_moves(file, rank, occupied) & ~state->position.black;
-        }
-
-        if ((state->position.white_rooks & mask) != 0) {
-            state->targets = rook_moves(file, rank, occupied) & ~state->position.white;
-        }
-
-        if ((state->position.black_rooks & mask) != 0) {
-            state->targets = rook_moves(file, rank, occupied) & ~state->position.black;
+            state->targets = targets & ~(friendly | enemy_king);
         }
 
         InvalidateRect(window, nullptr, FALSE);
