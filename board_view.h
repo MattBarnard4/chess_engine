@@ -227,6 +227,8 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
                     for (const auto* pieces : black_pieces) {
                         position.black |= *pieces;
                     }
+                    
+                    position.white_to_move = !position.white_to_move;
 
                     state->source_square = 0;
                     state->targets = 0;
@@ -238,7 +240,8 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
         state->source_square = 0;
         state->targets = 0;
 
-        if ((occupied & mask) != 0) {
+        const auto side_to_move = position.white_to_move ? position.white : position.black;
+        if ((side_to_move & mask) != 0) {
             const bool selected_white = (position.white & mask) != 0;
             const auto friendly = selected_white ? position.white : position.black;
             const auto enemy = selected_white ? position.black : position.white;

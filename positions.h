@@ -19,6 +19,8 @@ struct Position {
 
     std::uint64_t white;
     std::uint64_t black;
+
+    bool white_to_move = true;
 };
 
 Position starting_position();
