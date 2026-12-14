@@ -32,6 +32,7 @@ struct ViewState {
     Position position;
     PieceImages images;
     std::uint64_t targets = 0;
+    std::uint64_t source_square = 0;
 };
 
 inline void draw_board(HDC canvas, const RECT& window, const ViewState& state) {
@@ -178,8 +179,39 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             return 0;
         }
         const auto mask = std::uint64_t{1} << (rank * 8 + file);
-        state->targets = 0;
+        const auto source = state->source_square;
+        auto& position = state->position;
+        const auto occupied = position.white | position.black;
 
+        if ((state->targets & mask) != 0 &&
+            (position.white_knights & source) != 0 &&
+            ((position.white | position.black_king) & mask) == 0) {
+           
+            position.black_pawns   &= ~mask;
+            position.black_knights &= ~mask;
+            position.black_bishops &= ~mask;
+            position.black_rooks   &= ~mask;
+            position.black_queen   &= ~mask;
+
+          
+            position.white_knights = (position.white_knights & ~source) | mask;
+
+            position.white = position.white_pawns | position.white_knights |
+                            position.white_bishops | position.white_rooks |
+                            position.white_queen | position.white_king;
+
+            position.black = position.black_pawns | position.black_knights |
+                            position.black_bishops | position.black_rooks |
+                            position.black_queen | position.black_king;
+
+            state->source_square = 0;
+            state->targets = 0;
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
+        state->targets = 0;
+        state->source_square = 0;
+        
         if ((state->position.black_pawns & mask) != 0) {
             const auto occupied = state->position.white | state->position.black;
             state->targets = black_pawn_moves(file, rank, occupied, state->position.white);
@@ -193,7 +225,8 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
             state->targets = knight_moves(file, rank) & ~state->position.black;
         }
         if ((state->position.white_knights & mask) != 0){
-            state->targets = knight_moves(file, rank) & ~state->position.white;
+            state->source_square = mask;
+            state->targets = knight_moves(file, rank) & ~(position.white | position.black_king);
         }
 
         if ((state->position.black_king & mask) != 0) {
@@ -203,7 +236,6 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
         if ((state->position.white_king & mask) != 0) {
             state->targets = king_moves(file, rank) & ~state->position.white;
         }
-        const auto occupied = state->position.white | state->position.black;
 
         if ((state->position.white_queen & mask) != 0) {
             state->targets = queen_moves(file, rank, occupied) & ~state->position.white;
@@ -229,6 +261,7 @@ inline LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
         if ((state->position.black_rooks & mask) != 0) {
             state->targets = rook_moves(file, rank, occupied) & ~state->position.black;
         }
+
         InvalidateRect(window, nullptr, FALSE);
         const wchar_t square_name[] = {
             static_cast<wchar_t>(L'a' + file),
